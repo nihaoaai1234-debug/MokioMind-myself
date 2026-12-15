@@ -1,10 +1,33 @@
 # Python-generated files
 __pycache__/
 *.py[oc]
+*.pyc
+*.pyo
 build/
 dist/
 wheels/
 *.egg-info
 
 # Virtual environments
-.venv
+.venv/
+venv/
+
+# Model weights and training outputs
+*.pth
+*.tmp
+out/
+checkpoints/
+
+# Datasets (large files)
+dataset/*.jsonl
+# 如要保留一个极小演示数据文件，取消下面这行注释，并把文件名换成你的小文件
+# !dataset/test_data.jsonl
+
+# IDE / AI tools
+.claude/
+.vscode/
+.idea/
+
+# OS junk
+.DS_Store
+Thumbs.db
