@@ -1,7 +1,7 @@
 max_new_tokens,use_cache,avg_time_sec
-10,True,0.0662
-10,False,0.0753
-30,True,0.1878
-30,False,0.1621
-100,True,0.5427
-100,False,0.6693
+10,True,0.0383
+10,False,0.0568
+30,True,0.1168
+30,False,0.1118
+100,True,0.5077
+100,False,0.6874

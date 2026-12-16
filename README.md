@@ -50,6 +50,22 @@ python experiment_test.py
 - `experiments/exp_results.csv`
 - `experiments/plot.png`
 
+**面试题目**
+- KV Cache 原理：自回归生成时，每生成一个新 token，Q 是新算的，但历史 token 的 K/V 不变；缓存历史 K/V，避免每一步重新对全序列做线性投影和注意力重算。
+- 为什么训练时不用 KV Cache：训练是并行输入全序列，要一次性对所有位置算 Loss，且需要反向传播完整计算图；Cache 是为逐 token 推理省重复计算设计的。
+- 为什么短序列小模型 CPU 上 cache 反而慢：
+torch.cat([past_k, new_k]) 每步分配新内存并拷贝；
+小矩阵算力不是瓶颈，内存搬运/框架调度占比高；
+短序列重算成本本来就低，缓存管理开销反超。
+- 怎样改进：
+预分配 KV Cache 或使用 DynamicCache 避免反复 cat；
+测更长生成、更大模型或 GPU；
+用 torch.inference_mode() 减少开销；
+记录 GPU 显存和延迟一起对比。
+- 面试话术：
+“我搭建了轻量级自动实验流水线：遍历 max_new_tokens=[10,30,100] 与 use_cache=True/False，重复计时并写入 CSV、画折线图。实测在 CPU + 极小模型的短序列下，开启缓存因 torch.cat 内存拼接开销反而没有加速甚至略慢；我据此分析出缓存收益取决于序列长度、模型规模和算子内存开销，而不是无条件加速。”
+
+
 ## 后续计划
 - FastAPI 封装 /generate
 - ReAct + Tool Calling 最小循环
