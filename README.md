@@ -15,7 +15,9 @@
 - 推理脚本 `eval.py`：采样生成、chat_template 渲染
 
 ## 运行方式
-...（写你实际用过的命令）
+python trainer/train_pretrain.py
+python eval.py
+python experiment_test.py
 
 ## 实验记录
 
