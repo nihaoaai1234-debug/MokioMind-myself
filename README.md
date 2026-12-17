@@ -13,11 +13,24 @@
 - CPU 环境跑通 Pretrain 闭环：Loss 从 9.x 下降到 5.87
 - KV Cache 性能对比实验：短序列下开启 cache 反而变慢，分析为 `torch.cat` 内存搬运开销
 - 推理脚本 `eval.py`：采样生成、chat_template 渲染
+- KV Cache 自动扫参脚本：遍历 `max_new_tokens` 与 `use_cache`，输出 CSV 与折线图
+- FastAPI 推理服务封装：提供 `/health`、`/generate`、`/generate_stream` 接口
 
 ## 运行方式
+
+```bash
+# 预训练
 python trainer/train_pretrain.py
+
+# 本地推理脚本
 python eval.py
+
+# KV Cache 实验测试
 python experiment_test.py
+
+# KV Cache 自动扫参实验
+python experiments/run_small_exp.py
+```
 
 ## 实验记录
 
@@ -65,7 +78,6 @@ python experiment_test.py
     缓存历史 K/V 是为了“推理时省重复计算”，但训练需要整条序列并行计算 + 保留完整依赖关系做梯度反传。
     如果把历史结果缓存起来截断依赖，计算图就断了，梯度算不对。所以训练不用 KV Cache。
     一句话：KV Cache 是推理加速技巧，训练要全序列并行、要反传梯度，不能用。
-
 - 为什么短序列小模型 CPU 上 cache 反而慢：
     torch.cat([past_k, new_k]) 每步分配新内存并拷贝；
     小矩阵算力不是瓶颈，内存搬运/框架调度占比高；
@@ -93,8 +105,61 @@ python experiment_test.py
     “我搭建了轻量级自动实验流水线：遍历 max_new_tokens=[10,30,100] 与 use_cache=True/False，重复计时并写入 CSV、画折线图。
     实测在 CPU + 极小模型的短序列下，开启缓存因 torch.cat 内存拼接开销反而没有加速甚至略慢；我据此分析出缓存收益取决于序列长度、模型规模和算子内存开销，而不是无条件加速。”
 
+## 推理 API（FastAPI）
+
+启动：
+```bash
+python -m uvicorn app.fastapi_server:app --host 127.0.0.1 --port 8000
+```
+
+健康检查：
+```bash
+curl.exe http://127.0.0.1:8000/health
+```
+
+生成接口：
+```bash
+curl.exe -X POST "http://127.0.0.1:8000/generate" ^
+  -H "Content-Type: application/json" ^
+  -d "{\"prompt\":\"你好\",\"max_new_tokens\":10,\"temperature\":0.85,\"top_p\":0.85}"
+```
+
+返回字段：
+- `prompt`：输入提示词
+- `generated_text`：新生成文本
+- `params`：本次使用的采样参数
+- `note`：当前权重状态说明
+
+Swagger UI：`http://127.0.0.1:8000/docs`
+
+> 说明：当前仓库未包含训练完成的 `.pth` 权重时，模型为随机初始化，输出可能无意义，但接口链路、参数校验与流式返回均已打通。若 `out/pretrain_512.pth` 存在，服务启动时会自动加载。
+
+**面试题目与核心概念**
+
+- FastAPI 是什么？
+Python Web 框架，基于类型注解 + Pydantic 自动做请求校验、自动生成 /docs Swagger 文档，写接口快。
+
+- uvicorn 是什么？
+ASGI 服务器，负责真正监听端口、收发 HTTP 请求，把请求交给 FastAPI 应用。
+
+- 为什么路由用 def 而不是 async def？
+CPU 推理是阻塞重计算。async def 里直接跑会阻塞事件循环；普通 def 会被 FastAPI 丢进线程池，避免服务卡死。真正做高并发 GPU 推理时，再考虑异步队列、批处理或专用推理服务器（vLLM/TGI）。
+
+- 模型为什么全局只加载一次？
+每个请求都重新构造模型会极慢且爆内存；启动时加载一次，请求里复用。
+
+- 参数怎么传进生成？
+prompt 分词成 input_ids；max_new_tokens 控制生成长度；do_sample=True 时传 temperature 和 top_p，False 时用贪心不传采样参数。
+
+- 流式怎么实现？
+TextIteratorStreamer 在后台线程跑 generate，主线程从 streamer 迭代取文本块，通过 StreamingResponse 分块返回。
+
+- 为什么当前输出乱码？
+没有训练好的权重，模型随机初始化；接口、校验、生成、解码链路已跑通。
+
+- 面试话术：
+“我把本地推理脚本封装成 FastAPI 服务，启动时加载一次模型与分词器，提供 /generate 同步接口与 /generate_stream 流式接口，支持 prompt、max_new_tokens、temperature、top_p 参数校验；用 uvicorn 启动，Swagger 和 curl 都验证过。考虑 CPU 推理阻塞，路由用同步 def 交由线程池执行，避免阻塞事件循环。”
 
 ## 后续计划
-- FastAPI 封装 /generate
 - ReAct + Tool Calling 最小循环
 - 最小 RAG demo
