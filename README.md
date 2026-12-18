@@ -65,9 +65,12 @@ python experiments/run_small_exp.py
 
 **面试题目**
 - KV Cache 原理：自回归生成时，每生成一个新 token，Q 是新算的，但历史 token 的 K/V 不变；缓存历史 K/V，避免每一步重新对全序列做线性投影和注意力重算。
+
     Q:自回归是啥？
     A:自回归 = 一个一个往后面蹦词。输出依赖前面已经生成的输出，这就是自回归。
+
 - 为什么训练时不用 KV Cache：训练是并行输入全序列，要一次性对所有位置算 Loss，且需要反向传播完整计算图；Cache 是为逐 token 推理省重复计算设计的。
+
     Q:“反向传播完整计算图”是什么意思？
     A:训练时不是只算一步，而是：
         一次性把整句话所有 token 并行送进模型；
@@ -78,15 +81,18 @@ python experiments/run_small_exp.py
     缓存历史 K/V 是为了“推理时省重复计算”，但训练需要整条序列并行计算 + 保留完整依赖关系做梯度反传。
     如果把历史结果缓存起来截断依赖，计算图就断了，梯度算不对。所以训练不用 KV Cache。
     一句话：KV Cache 是推理加速技巧，训练要全序列并行、要反传梯度，不能用。
+
 - 为什么短序列小模型 CPU 上 cache 反而慢：
     torch.cat([past_k, new_k]) 每步分配新内存并拷贝；
     小矩阵算力不是瓶颈，内存搬运/框架调度占比高；
     短序列重算成本本来就低，缓存管理开销反超。
+
 - 怎样改进：
     预分配 KV Cache 或使用 DynamicCache 避免反复 cat；
     测更长生成、更大模型或 GPU；
     用 torch.inference_mode() 减少开销；
     记录 GPU 显存和延迟一起对比。
+
     Q:“用 torch.inference_mode() 减少开销”是什么意思？
     A:它是 PyTorch 专门给纯推理用的上下文管理器，比 torch.no_grad() 更狠、更省开销：
         with torch.inference_mode():
@@ -94,6 +100,7 @@ python experiments/run_small_exp.py
     no_grad()：关闭梯度记录，但张量还是“普通张量”。
     inference_mode()：更进一步，连版本计数、部分 autograd 元数据都不维护，内存更省、速度更快，专门用于不训练、只推理的场景。
     注意：inference_mode 里产生的张量不能拿去做需要梯度的训练计算；纯测速/生成随便用。
+
     Q:“记录 GPU 显存和延迟一起对比”是什么？
     A:测推理性能不能只看“耗时”，还要看“显存占用”：
         延迟：生成这些 token 花了多少秒/毫秒。
@@ -101,6 +108,7 @@ python experiments/run_small_exp.py
     因为有 KV Cache 时，显存占用会随序列变长增加；如果显存爆了，再快也没用。面试说“一起对比”就是：
     “我不仅记录生成耗时，还记录峰值显存，综合看 KV Cache 在不同序列长度下的延迟和显存权衡。”
     在你 CPU 环境里可以说：记录耗时、进程内存（RSS）也可以；有 GPU 时用 torch.cuda.max_memory_allocated() 看峰值显存。
+
 - 面试话术：
     “我搭建了轻量级自动实验流水线：遍历 max_new_tokens=[10,30,100] 与 use_cache=True/False，重复计时并写入 CSV、画折线图。
     实测在 CPU + 极小模型的短序列下，开启缓存因 torch.cat 内存拼接开销反而没有加速甚至略慢；我据此分析出缓存收益取决于序列长度、模型规模和算子内存开销，而不是无条件加速。”
@@ -117,7 +125,7 @@ python -m uvicorn app.fastapi_server:app --host 127.0.0.1 --port 8000
 curl.exe http://127.0.0.1:8000/health
 ```
 
-生成接口：
+生成接口(用CMD也就是Command Prompt终端输入,这个语法才奏效)：
 ```bash
 curl.exe -X POST "http://127.0.0.1:8000/generate" ^
   -H "Content-Type: application/json" ^
@@ -139,11 +147,49 @@ Swagger UI：`http://127.0.0.1:8000/docs`
 - FastAPI 是什么？
 Python Web 框架，基于类型注解 + Pydantic 自动做请求校验、自动生成 /docs Swagger 文档，写接口快。
 
+    Q:python web框架是什么?
+    A:没有框架时，你要自己处理网络连接、解析 HTTP 文本、拆 JSON、返回响应，非常麻烦。
+    Web 框架就是一套现成工具：你只需要写“当收到 /generate 请求时，运行我的模型”，剩下的收包、解析、回包它全包了。
+    Python 里常见的有 Flask、Django、FastAPI。
+    
+    Q:类型注解、Pydantic、Swagger 文档是什么？
+    A:代码:
+        class GenerateRequest(BaseModel):
+        prompt: str
+        max_new_tokens: int = 16
+        temperature: float = 0.85
+    类型注解：: str、: int、: float 这些提示，意思是“prompt 应该是字符串，max_new_tokens 应该是整数”。
+    Pydantic：FastAPI 自带的自动检查员。如果请求里少传 prompt，或者把 max_new_tokens 传成 "abc"，它会直接返回 422，不让坏数据进模型。
+    Swagger 文档：FastAPI 根据上面的类定义自动生成的网页界面，地址是 http://127.0.0.1:8000/docs。你前面截图里点 Try it out → Execute 的页面就是它。不用你手写文档，自动生成。
+
 - uvicorn 是什么？
 ASGI 服务器，负责真正监听端口、收发 HTTP 请求，把请求交给 FastAPI 应用。
 
+    Q:FastAPI、uvicorn、ASGI 分别是什么？
+    A:FastAPI：一个 Python 库（工具包）。用来写接口规则。
+    app = FastAPI()：根据这个库创建出来的具体服务对象/实例。就像 model = MokioMindForCausalLM(config) 创建模型对象一样，app 是你的“点餐系统”。
+    uvicorn：真正把服务跑起来、监听 127.0.0.1:8000 端口、收发 HTTP 请求的“发动机/门童”。
+    ASGI：FastAPI 和 uvicorn 之间的通信标准（可以理解为插头和插座标准）。面试只需要知道：“FastAPI 写应用，uvicorn 负责跑，协议叫 ASGI”。
+    一句话：app = FastAPI() 负责定义菜单；uvicorn 负责开门接客。
+
 - 为什么路由用 def 而不是 async def？
-CPU 推理是阻塞重计算。async def 里直接跑会阻塞事件循环；普通 def 会被 FastAPI 丢进线程池，避免服务卡死。真正做高并发 GPU 推理时，再考虑异步队列、批处理或专用推理服务器（vLLM/TGI）。
+CPU 推理是阻塞重计算。async def 里直接跑会阻塞事件循环,async def 更适合 IO 等待；
+普通 def 会被 FastAPI 丢进后台线程池（后厨帮工），前台还能继续响应 /health 等其他请求，避免服务卡死,也就是阻塞事件循环。
+真正做高并发 GPU 推理时，再考虑异步队列、批处理或专用推理服务器（vLLM/TGI:“以后高并发专业推理服务器”的名字）。
+
+    Q:CPU 推理 / 阻塞重计算
+    A:模型在 CPU 上做矩阵乘法、逐 token 生成。计算期间 CPU 一直忙着算，中途腾不出手干别的。这叫“阻塞重计算”。
+
+    Q:事件循环（Event Loop）
+    A:FastAPI/uvicorn 默认有一个“前台服务员”叫事件循环，负责接单、派活。
+    async def 的函数就跑在这个服务员手里。
+    IO 等待：等网络、等数据库、等读文件。就像等水烧开，CPU 闲着，服务员可以先去接别的单。
+
+    Q:为什么 CPU 推理不能放 async def？
+    A:如果你写 async def generate()，然后里面直接跑 model.generate()（CPU 死算几秒），等于让前台服务员自己进厨房剁肉几秒——期间没人接单，连 /health 都卡住。这就是阻塞事件循环。
+
+    Q:普通 def 为什么好？
+    A:FastAPI 看到不是 async def，就把任务丢给后台线程池（后厨帮工）去算。前台服务员（事件循环）还能继续响应 /health 等其他请求，不会立刻卡死。
 
 - 模型为什么全局只加载一次？
 每个请求都重新构造模型会极慢且爆内存；启动时加载一次，请求里复用。
@@ -151,8 +197,23 @@ CPU 推理是阻塞重计算。async def 里直接跑会阻塞事件循环；普
 - 参数怎么传进生成？
 prompt 分词成 input_ids；max_new_tokens 控制生成长度；do_sample=True 时传 temperature 和 top_p，False 时用贪心不传采样参数。
 
+    Q:do_sample、temperature、top_p 是干嘛的？
+    A:模型最后会输出词表里每个候选词一个分数。怎么选下一个词，就是采样策略。
+    do_sample=False（贪心解码）
+    永远选分数最高的那个词。死板、稳定、快。
+    这时传 temperature/top_p 没意义。
+    do_sample=True（按概率抽样）
+    按概率随机抽，更像人说话、有变化。
+    temperature（温度）：把原始分数除以它。
+    越大（如 1.2）：概率分布更平，随机性大、脑洞大；
+    越小（如 0.5）：高分词更突出，更保守；
+    0.85 适中。
+    top_p（核采样）：把词按概率从高到低排，只保留累计概率达到 top_p（如 0.85=85%）的那批词，剩下的直接砍掉，防止抽到离谱低概率词。
+
 - 流式怎么实现？
-TextIteratorStreamer 在后台线程跑 generate，主线程从 streamer 迭代取文本块，通过 StreamingResponse 分块返回。
+流式用 TextIteratorStreamer 收集每个 token 的文本块，后台线程执行 generate，主线程遍历 streamer，从 streamer 迭代取文本块,通过 StreamingResponse 分块返回，降低首 token 等待时间。
+普通 /generate：模型憋完所有字，一次性返回 JSON，用户干等。
+流式 /generate_stream：模型每蹦一个字，立刻发给前端，像打字机。
 
 - 为什么当前输出乱码？
 没有训练好的权重，模型随机初始化；接口、校验、生成、解码链路已跑通。

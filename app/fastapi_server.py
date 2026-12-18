@@ -10,6 +10,21 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from transformers import AutoTokenizer, TextIteratorStreamer
 
+'''
+fastapi_server.py要掌握的是：
+
+启动前只加载一次模型和 tokenizer。
+定义了三个接口：/health、/generate、/generate_stream。
+/generate 接收 prompt / max_new_tokens / temperature / top_p，调用 model.generate，把结果 decode 成文本返回 JSON。
+用 uvicorn 启动，用 Swagger 或 Python urllib 测试过，返回 200。
+能说出流式是 TextIteratorStreamer + StreamingResponse 实现的。
+
+面试官问：“你这个接口怎么做的？”
+你答：“我把本地推理脚本封装成 FastAPI 服务，启动时加载一次模型和分词器，用 Pydantic 校验 prompt 和采样参数，提供 /generate 和流式接口；
+因为 CPU 推理是阻塞计算，路由用普通 def 交给线程池，避免阻塞事件循环；用 uvicorn 启动，通过 Swagger 和 Python 客户端调通返回 JSON。”
+'''
+
+
 # ============================================================
 # 【1. 路径准备】
 # 当前文件在 app/fastapi_server.py
@@ -30,6 +45,10 @@ setup_seed(2026)
 
 TOKENIZER_DIR = os.path.join(ROOT, "model")
 
+#启动前只加载一次模型和 tokenizer
+#为什么不能写在 generate() 里面？
+#每次请求都 MokioMindForCausalLM(config) + 分配内存 + 加载权重，又慢又吃内存。
+#10 个请求同时来，就造 10 份模型，内存直接炸，服务卡死。
 print("Loading tokenizer...")
 tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_DIR)
 
