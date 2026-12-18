@@ -221,6 +221,49 @@ prompt 分词成 input_ids；max_new_tokens 控制生成长度；do_sample=True 
 - 面试话术：
 “我把本地推理脚本封装成 FastAPI 服务，启动时加载一次模型与分词器，提供 /generate 同步接口与 /generate_stream 流式接口，支持 prompt、max_new_tokens、temperature、top_p 参数校验；用 uvicorn 启动，Swagger 和 curl 都验证过。考虑 CPU 推理阻塞，路由用同步 def 交由线程池执行，避免阻塞事件循环。”
 
+## ReAct + Tool Calling 最小循环（Day 4）
+
+文件：`app/react_demo.py`
+
+**核心流程**
+
+```text
+用户问题
+  ↓
+Mock LLM（模拟模型输出）
+  ↓ 输出 Thought + Action(JSON)
+程序解析 Action
+  ↓
+调用工具（get_weather / calculator）
+  ↓
+得到 Observation，拼回上下文 history
+  ↓
+再次进入 LLM，直到输出 Final Answer 或达到 max_steps
+```
+
+**概念对照**
+- Function Calling：模型输出结构化 JSON，描述要调用的工具和参数。
+- Tool Use：程序解析 JSON，真正执行本地函数，返回结果。
+- ReAct：Thought → Action → Observation 的多轮循环，直到 Final Answer。
+- `max_steps`：防止模型或工具解析失败导致死循环。
+
+**运行方式**
+
+```bash
+python app/react_demo.py
+```
+
+**面试题目**
+- 什么是 ReAct？
+    A: ReAct = Reasoning + Acting，模型先思考再行动，拿到工具结果后继续思考，循环直到给出最终答案。典型轨迹是 Thought → Action → Observation → Final Answer。
+- Function Calling 和 Tool Use 有什么区别？
+    A: Function Calling 是模型输出 JSON 描述“要调用哪个函数、参数是什么”；Tool Use 是程序解析这段 JSON 并真正执行函数，拿到结果。
+- 为什么要把 Observation 拼回上下文？
+    A: 因为下一轮模型需要看到工具执行结果，才能基于真实结果生成最终答案，而不是凭空编。
+- 为什么要设置最大步数？
+    A: 防止模型反复调用工具、解析失败或死循环；工程上必须设置 max_steps 或超时。
+- 面试话术：
+    “我实现了一个最小 ReAct Agent 循环：模拟 LLM 输出 Thought 和 Action JSON，程序解析 Action 并调度 get_weather/calculator 工具，把 Observation 拼回历史上下文，下一轮生成 Final Answer，同时用 max_steps 防止死循环。重点验证了 Agent 的循环控制、工具注册表、JSON 解析和上下文拼接。”
+
 ## 后续计划
-- ReAct + Tool Calling 最小循环
 - 最小 RAG demo
