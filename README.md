@@ -221,7 +221,7 @@ prompt 分词成 input_ids；max_new_tokens 控制生成长度；do_sample=True 
 - 面试话术：
 “我把本地推理脚本封装成 FastAPI 服务，启动时加载一次模型与分词器，提供 /generate 同步接口与 /generate_stream 流式接口，支持 prompt、max_new_tokens、temperature、top_p 参数校验；用 uvicorn 启动，Swagger 和 curl 都验证过。考虑 CPU 推理阻塞，路由用同步 def 交由线程池执行，避免阻塞事件循环。”
 
-## ReAct + Tool Calling 最小循环（Day 4）
+## ReAct + Tool Calling 最小循环
 
 文件：`app/react_demo.py`
 
